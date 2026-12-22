@@ -14,9 +14,10 @@ Write the plan to the exact path the command names (`gspec/features/<slug>/tasks
 - no `[P]` task has a `[P]` task in its `deps:` — a `[P]` task's deps are barriers (non-`[P]`) or already checked;
 - no task lists itself in `deps:`;
 - every `covers:` quote appears verbatim in the PRD (escape inner quotes as `\"`);
+- every `files: change` or `files: delete` path already exists in the repo or is created by an earlier task's `files: create`;
 - the file opens with the YAML frontmatter and `spec-version`.
 
 The driver runs exactly these checks before any validator; each miss costs a full extra run of you.
 
 ## Return contract
-Write the file — YAML frontmatter (`feature:` slug + `spec-version`) then the `## Plan` task list, each task `- [ ] **T<n>** [P] **P<n>** …` followed by `deps:`, `covers:`, `arch:`, and an optional `supersedes: T<n>`. Then return a short note: total tasks, how many `[P]`, which tasks are new vs. preserved-verbatim, any capability you could not decompose (and why), and any cross-feature dependencies you noticed. 
+Write the file — YAML frontmatter (`feature:` slug + `spec-version`) then the `## Plan` task list, each task `- [ ] **T<n>** [P] **P<n>** …` followed by `deps:`, `covers:`, `arch:`, an optional `supersedes: T<n>`, and an optional `files:` line. Write `files:` on any task that deletes, renames or moves a file: `files: create <path>, change <path>, delete <path>` (a rename is `delete <old>, create <new>`). The implementation floor then checks a deleted path is gone rather than demanding it exist, and checks before the build that every `change`/`delete` path exists or is created by an earlier task. Then return a short note: total tasks, how many `[P]`, which tasks are new vs. preserved-verbatim, any capability you could not decompose (and why), and any cross-feature dependencies you noticed. 

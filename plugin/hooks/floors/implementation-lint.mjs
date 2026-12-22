@@ -14,7 +14,7 @@
 //
 // Text in, messages out. The driver does the I/O.
 
-import { coversQuotes } from './plan-lint.mjs';
+import { coversQuotes, TASK_FIELD } from './plan-lint.mjs';
 import { PATHISH, looksLikePackageName } from './named-paths.mjs';
 
 // Paths a task line names. Tasks write concrete files in backticks ("scaffold
@@ -46,50 +46,256 @@ const STUB_MARKERS = [
   /\bpass\s*#\s*stub\b/i,
 ];
 
-// Every repo-relative path named by a task line whose checkbox matches `box`.
-function filesNamedByTasks(tasksText, box) {
-  const out = [];
+// Verbs in task prose that mean the named file is being deleted or moved away,
+// rather than created or edited in place. Used only when a task carries no
+// explicit `files:` metadata line.
+const DELETE_VERB_RE = /\b(?:delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|renam(?:e|es|ed|ing)|mov(?:e|es|ed|ing)|replac(?:e|es|ed|ing)|unlink(?:s|ed|ing)?|rm)\b/gi;
+// Prepositions between a delete verb and a path ("remove unused helper from `a.ts`")
+// mean editing *inside* that file, not deleting the file itself.
+const EDIT_PREP_RE = /\b(?:from|in|inside|within|of|across|throughout)\b/i;
+// A delete verb only governs a path that follows it closely in the same clause.
+// Past a clause break, or past another backticked token, the verb's object was
+// something else ("remove dead code; tidy `api.ts`", "rename `userId` to
+// `accountId` across `api.ts`"), and reading the path as deleted would switch
+// its existence check off. Erring toward `change` keeps the floor intact.
+const CLAUSE_BREAK_RE = /[;:.`()]/;
+const MAX_DELETE_GAP_WORDS = 6;
+// Non-delete action verbs that start a fresh clause after a delete verb
+// ("delete `old.ts` and update `index.ts`").
+const KEEP_VERB_RE = /\b(?:creat(?:e|es|ed|ing)|add(?:s|ed|ing)?|updat(?:e|es|ed|ing)|edit(?:s|ed|ing)?|modif(?:y|ies|ied|ying)|chang(?:e|es|ed|ing)|writ(?:e|es|ing)|wrote|written|wir(?:e|es|ed|ing)|keep(?:s|ing)?|kept|implement(?:s|ed|ing)?|scaffold(?:s|ed|ing)?|refactor(?:s|ed|ing)?|fix(?:es|ed|ing)?|touch(?:es|ed|ing)?|build(?:s|ing)?|built|export(?:s|ed|ing)?|import(?:s|ed|ing)?|us(?:e|es|ed|ing))\b/i;
+const RENAME_TARGET_RE = /^\s*(?:to|into|as|with|->|→|=>)\s*(?:the\s+)?$/i;
+const LIST_CONN_RE = /^\s*(?:,|and|&|\+|\/)\s*(?:also\s+)?$/i;
+
+function isIgnoredPath(p) {
+  if (!p) return true;
+  if (looksLikePackageName(p)) return true;
+  // A glob names a SET of files, and no single file can ever match it. A
+  // task that wrote `fixtures/pantry-*.json` was flagged as missing work
+  // on every round, the implementer could not satisfy it, and the gate
+  // failed the stage as "not converging" over a wildcard.
+  if (/[*?{]/.test(p)) return true;
+  return false;
+}
+
+// Parse an explicit `files: create src/a.ts, change src/b.ts, delete src/c.ts`
+// metadata value into action entries.
+function parseFilesLine(raw) {
+  const entries = [];
+  for (const part of String(raw).split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const m = trimmed.match(/^(create|change|delete)\s+`?([^\s,`]+)`?$/i);
+    if (!m) continue;
+    const action = m[1].toLowerCase();
+    const path = m[2];
+    if (isIgnoredPath(path)) continue;
+    entries.push({ path, action, explicit: true });
+  }
+  return entries;
+}
+
+// Infer per-path actions from task prose when no explicit `files:` line exists.
+// Prose-inferred deletions are marked `explicit: false` so missingWorkViolations
+// skips the existence check without false-failing ambiguous shims or re-exports.
+function inferProseFileActions(taskBody) {
+  const entries = [];
+  let prevEnd = 0;
+  let prevAction = null;
+  for (const m of taskBody.matchAll(PATHISH)) {
+    const path = m[1];
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    if (isIgnoredPath(path)) {
+      prevEnd = end;
+      continue;
+    }
+    const prefix = taskBody.slice(prevEnd, start);
+    let action = 'change';
+    if (prevAction === 'delete' && RENAME_TARGET_RE.test(prefix)) {
+      action = 'change';
+    } else if (prevAction === 'delete' && LIST_CONN_RE.test(prefix)) {
+      action = 'delete';
+    } else {
+      let lastMatch = null;
+      for (const dm of prefix.matchAll(DELETE_VERB_RE)) lastMatch = dm;
+      if (lastMatch) {
+        const tail = prefix.slice((lastMatch.index ?? 0) + lastMatch[0].length);
+        const gapWords = tail.trim() ? tail.trim().split(/\s+/).length : 0;
+        if (!EDIT_PREP_RE.test(tail) && !KEEP_VERB_RE.test(tail)
+          && !CLAUSE_BREAK_RE.test(tail) && gapWords <= MAX_DELETE_GAP_WORDS) {
+          action = 'delete';
+        }
+      }
+    }
+    entries.push({ path, action, explicit: false });
+    prevAction = action;
+    prevEnd = end;
+  }
+  return entries;
+}
+
+// Parse all tasks in order, associating each task with its explicit `files:`
+// entries when present, or its prose-inferred backticked paths otherwise.
+function parseTasksWithFileActions(tasksText) {
+  const tasks = [];
+  let current = null;
   for (const line of String(tasksText).split('\n')) {
     const task = line.match(/^\s*[-*]\s*\[([ xX])\]\s*\*\*T(\d+)\*\*(.*)$/);
-    if (!task || !box.test(task[1])) continue;
-    for (const m of task[3].matchAll(PATHISH)) {
-      if (looksLikePackageName(m[1])) continue;
-      // A glob names a SET of files, and no single file can ever match it. A
-      // task that wrote `fixtures/pantry-*.json` was flagged as missing work
-      // on every round, the implementer could not satisfy it, and the gate
-      // failed the stage as "not converging" over a wildcard.
-      if (/[*?{]/.test(m[1])) continue;
-      out.push({ id: `T${task[2]}`, path: m[1] });
+    if (task) {
+      current = {
+        id: `T${task[2]}`,
+        box: task[1],
+        checked: task[1] !== ' ',
+        body: task[3],
+        explicitFiles: [],
+      };
+      tasks.push(current);
+      continue;
+    }
+    // A heading ends the task list's current task: a `files:` line under a
+    // later `## Notes` section belongs to no task.
+    if (/^#{1,6}\s/.test(line)) { current = null; continue; }
+    if (!current) continue;
+    // Same tolerance as the other task fields (`arch:`, `deps:`): emphasis,
+    // bullets and backticks around the key carry no meaning, and planners
+    // routinely write `- **files:** …`.
+    const filesMeta = line.match(TASK_FIELD.files);
+    if (filesMeta) {
+      current.explicitFiles.push(...parseFilesLine(filesMeta[1]));
+    }
+  }
+  return tasks.map((t) => ({
+    id: t.id,
+    box: t.box,
+    checked: t.checked,
+    files: t.explicitFiles.length ? t.explicitFiles : inferProseFileActions(t.body),
+  }));
+}
+
+/**
+ * Every repo-relative path and its action (`create` | `change` | `delete`)
+ * for tasks whose checkbox matches `box`.
+ */
+export function taskFileActions(tasksText, box = /[ xX]/) {
+  const out = [];
+  for (const task of parseTasksWithFileActions(tasksText)) {
+    if (!box.test(task.box)) continue;
+    for (const f of task.files) {
+      out.push({ id: task.id, checked: task.checked, path: f.path, action: f.action, explicit: f.explicit });
     }
   }
   return out;
 }
 
-/** Every repo-relative path named by a CHECKED task. */
+// Every repo-relative path expected to exist for tasks whose checkbox matches `box`.
+function filesNamedByTasks(tasksText, box) {
+  const out = [];
+  for (const item of taskFileActions(tasksText, box)) {
+    if (item.action === 'delete') continue;
+    out.push({ id: item.id, path: item.path });
+  }
+  return out;
+}
+
+/** Every repo-relative path named by a CHECKED task (excluding deletions). */
 export function filesNamedByCheckedTasks(tasksText) {
   return filesNamedByTasks(tasksText, /[xX]/);
 }
 
 /**
- * Every repo-relative path named by an UNCHECKED task. A file among these that
- * already exists is evidence of work an interrupted run did but never
- * recorded — the retry is told about it so it verifies rather than recreates.
+ * Every repo-relative path explicitly marked `delete` on a CHECKED task's
+ * `files:` line — these must NOT exist on disk once the task is checked.
+ */
+export function deletedFilesNamedByCheckedTasks(tasksText) {
+  const out = [];
+  for (const item of taskFileActions(tasksText, /[xX]/)) {
+    if (item.action === 'delete' && item.explicit) {
+      out.push({ id: item.id, path: item.path });
+    }
+  }
+  return out;
+}
+
+/**
+ * Every repo-relative path named by an UNCHECKED task (excluding deletions).
+ * A file among these that already exists is evidence of work an interrupted
+ * run did but never recorded — the retry is told about it so it verifies
+ * rather than recreates.
  */
 export function filesNamedByUncheckedTasks(tasksText) {
   return filesNamedByTasks(tasksText, / /);
 }
 
 /**
- * A checked task claims work is done and verified. If the file it named does
- * not exist, the box is a lie the tests cannot catch — nothing imports a file
- * that was never written.
- * `present` is a Set of the paths the caller found on disk.
+ * A checked task claims work is done and verified. If a file it created or
+ * changed does not exist, the box is a lie the tests cannot catch — nothing
+ * imports a file that was never written. Conversely, if a checked task's
+ * explicit `files: delete <path>` still exists on disk, the deletion was not
+ * finished.
+ * `present` is a Set of the paths the caller found on disk for create/change
+ * claims, which may include fuzzy matches (a file that landed under a
+ * slightly different path). Deletions are checked against `stillPresent`
+ * instead: it must hold exact or suffix matches only, because a basename
+ * match on `src/old/index.ts` would find `src/new/index.ts` and call a
+ * finished deletion unfinished. Defaults to `present` for callers that only
+ * ever put exact paths in it.
  */
-export function missingWorkViolations(rel, tasksText, present) {
+export function missingWorkViolations(rel, tasksText, present, stillPresent = present) {
   const out = [];
-  for (const { id, path } of filesNamedByCheckedTasks(tasksText)) {
+  const items = taskFileActions(tasksText, /[xX]/);
+  for (let i = 0; i < items.length; i++) {
+    const { id, path, action, explicit } = items[i];
+    const earlier = items.slice(0, i);
+    const later = items.slice(i + 1);
+    if (action === 'delete') {
+      if (!explicit) continue;
+      // A later checked task that names the same path again — explicitly or
+      // in prose — may have recreated it, so its presence is not proof the
+      // deletion was skipped.
+      if (later.some((l) => l.action !== 'delete' && l.path === path)) continue;
+      if (resolves(path, stillPresent)) {
+        out.push(`${rel}: ${id} is checked and deletes ${path}, but ${path} still exists — finish the deletion or leave the task unchecked`);
+      }
+      continue;
+    }
+    // If a later checked task deletes the same path, its absence is expected.
+    if (later.some((l) => l.action === 'delete' && l.path === path)) continue;
+    // A prose mention of a path an earlier checked task deleted is a reference
+    // to the old file ("remove imports of `legacy.ts` from `index.ts`"), not a
+    // claim that it exists. Only an explicit `files: create|change` line
+    // brings a deleted path back into the existence check.
+    if (!explicit && earlier.some((e) => e.action === 'delete' && e.path === path)) continue;
     if (!resolves(path, present)) {
       out.push(`${rel}: ${id} is checked but ${path} does not exist — a checked task is the record of work that was done and verified`);
+    }
+  }
+  return out;
+}
+
+/**
+ * Pre-build check for plans that declare explicit `files:` actions: a file
+ * scheduled to `change` or `delete` in an unchecked task must either already
+ * exist on disk (`present`) or be created by an earlier task in the plan.
+ * Plans without explicit `files:` lines produce no findings.
+ */
+export function planFileActionViolations(rel, tasksText, present) {
+  const out = [];
+  const createdByEarlier = new Set();
+  for (const task of parseTasksWithFileActions(tasksText)) {
+    if (!task.checked) {
+      for (const f of task.files) {
+        if (!f.explicit) continue;
+        if (f.action === 'change' || f.action === 'delete') {
+          if (!resolves(f.path, present) && !resolves(f.path, createdByEarlier)) {
+            out.push(`${rel}: ${task.id} plans to ${f.action} ${f.path}, which does not exist and is not created by an earlier task`);
+          }
+        }
+      }
+    }
+    for (const f of task.files) {
+      if (!f.explicit) continue;
+      if (f.action === 'create') createdByEarlier.add(f.path);
+      else if (f.action === 'delete') createdByEarlier.delete(f.path);
     }
   }
   return out;

@@ -4,11 +4,13 @@
 // A correction becomes a skill change only through the reviewed /gspec-teach
 // path — never a silent auto-edit by an agent. Writer agents carry Write/Edit,
 // so tool restrictions alone can't stop them from rewriting a skill. This hook is
-// the hard floor. It BLOCKS (exit 2) a Write/Edit to either place a skill's content
-// comes from:
+// the hard floor. It BLOCKS (exit 2) a Write/Edit to either place a gspec skill's
+// content comes from:
 //
-//   1. an INSTALLED skill under `.claude/skills/` — a gspec-generated artifact,
-//      overwritten on the next install, so nobody should hand- or agent-edit it;
+//   1. an INSTALLED gspec skill under `.claude/skills/gspec-*/` — a
+//      gspec-generated artifact, overwritten on the next install, so nobody
+//      should hand- or agent-edit it (project-owned non-gspec skills under
+//      `.claude/skills/` are left alone);
 //   2. the COMMITTED memory store, `<any>/.gspec/memory/*.md` — composed into
 //      those skills on every install, which makes an unreviewed write there a
 //      skill edit by a slower route.
@@ -23,7 +25,7 @@ import { readFileSync } from 'node:fs';
 const norm = (p) => String(p).replace(/\\/g, '/');
 
 function isInstalledSkill(p) {
-  return /(^|\/)\.claude\/skills\//.test(norm(p));
+  return /(^|\/)\.claude\/skills\/gspec-[^/]+\//.test(norm(p));
 }
 
 // Committed store only. `memory/gspec/...` (bug reports, never composed) sits a

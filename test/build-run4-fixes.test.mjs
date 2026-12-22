@@ -128,3 +128,25 @@ test('every validator brief asks for the anchor line, and the engineer skill nam
   const eng = await readFile(join(REPO_ROOT, 'plugin', 'skills', 'personas', 'gspec-engineer.md'), 'utf-8');
   assert.match(eng, /comes later in the plan — every dep points strictly backwards/);
 });
+
+// --- deletions are not resolved by basename ------------------------------------------
+
+test('a file created then deleted is not called "still exists" because another file shares its name', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'gspec-delete-'));
+  try {
+    await mkdir(join(dir, 'gspec', 'features', 'cleanup'), { recursive: true });
+    await mkdir(join(dir, 'src', 'new'), { recursive: true });
+    await writeFile(join(dir, 'src', 'new', 'index.ts'), 'export const x = 1;\n');
+    await writeFile(join(dir, 'gspec', 'features', 'cleanup', 'tasks.md'), [
+      '---', 'feature: cleanup', '---', '', '## Plan', '',
+      '- [x] **T1** Scaffold the temporary entry', '  - files: create `src/tmp/index.ts`',
+      '- [x] **T2** Remove the temporary entry', '  - files: delete `src/tmp/index.ts`',
+      '- [x] **T3** Drop the old entry', '  - files: delete `src/new/index.ts`', '',
+    ].join('\n'));
+    const v = await implementationLint(dir, { render: false });
+    assert.ok(!v.some((x) => /src\/tmp\/index\.ts/.test(x)), `tmp/index.ts is gone, got: ${v.join(' | ')}`);
+    assert.ok(v.some((x) => /T3 is checked and deletes src\/new\/index\.ts, but src\/new\/index\.ts still exists/.test(x)), 'a deletion left undone is still caught');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
