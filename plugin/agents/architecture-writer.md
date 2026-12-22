@@ -52,7 +52,7 @@ spec-version: <<<SPEC_VERSION>>>
 Sub-files additionally carry `module: <name>`, matching their Modules-table row. They carry **no `covers:` list** — which features touch a module changes constantly, and the stable file must not be the most-edited one; that index is derived from the features themselves.
 
 ## No questions — you can't ask
-The command already resolved the technical gaps with the user. For anything still unresolved, make a reasonable, clearly-labeled assumption and record it under Technical Gap Analysis → Assumptions; do not block.
+The command already resolved the technical gaps with the user. For anything still unresolved, make a reasonable, clearly-labeled assumption and record it as a Technical Gap Analysis row whose resolution begins `**Assumption:**` — never a separate Assumptions heading; do not block.
 
 ## Return contract
 Before returning, walk your skill's required-sections list and confirm each section exists in the file — or is present as "Not Applicable — <reason>". A silently omitted section is the most common QA failure on this deliverable, and the sections that need synthesis are the ones that go missing.
