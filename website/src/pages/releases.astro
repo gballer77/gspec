@@ -5,6 +5,31 @@ import Footer from '../components/Footer.astro';
 
 const releases = [
   {
+    version: '3.6.3',
+    date: 'December 22, 2026',
+    title: 'Feature architects build on shipped features instead of duplicating them',
+    summary: 'The feature architect\'s instructions contradicted the conventions skill on whether to look at other features, and asked for <code>uses:</code> stubs the validator rejects. Both now agree, and <code>gspec build</code> gives its writers the same rules.',
+    changes: [
+      {
+        type: 'changed',
+        description: '<strong>Shipped features are read, in-flight ones are not.</strong> A feature whose <code>tasks.md</code> has every task checked is settled, so the architect checks its <code>arch.md</code> for an anchor before minting a duplicate, and writes an <code>amends:</code> delta against it instead. Features being specced in the same wave are still never read; the resolve step merges those. <code>gspec build</code> names the shipped features in the writer\'s prompt, warns when a later-sorting shipped block would override a delta, and gives the implementer the shipped base of any delta it works on (#28, #21).',
+      },
+      {
+        type: 'changed',
+        description: '<strong><code>uses:</code> blocks carry one or two sentences.</strong> Instead of a prose-free stub, each states the upstream rule closely enough to act on without opening the module file, plus what this feature owes under it. A <code>uses:</code> heading nothing in the feature points at is dropped (#20).',
+      },
+      {
+        type: 'changed',
+        description: '<strong>System architecture assumptions go in the Technical Gap Analysis.</strong> An unresolved unknown is recorded as a gap row whose resolution begins <strong>Assumption:</strong>, not under a separate Assumptions heading (#19).',
+      },
+      {
+        type: 'changed',
+        description: '<strong>Appearance in a feature\'s <code>## UI</code> covers motion and any token spelling.</strong> Colour, spacing, radius, shadow, type and motion tokens are out of <code>arch.md</code> however the stack spells them (CSS variables, theme constants), as are motion durations and easings (#18).',
+      },
+    ],
+    migration: 'Re-emit with <code>npx gspec -t &lt;target&gt;</code> to pick up the revised agents and conventions. Existing feature architecture is unaffected until it is next revised.',
+  },
+  {
     version: '3.6.2',
     date: 'December 22, 2026',
     title: 'Deleting files no longer fails the build, and project skills stay editable',
