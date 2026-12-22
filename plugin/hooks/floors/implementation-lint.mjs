@@ -14,7 +14,7 @@
 //
 // Text in, messages out. The driver does the I/O.
 
-import { coversQuotes } from './plan-lint.mjs';
+import { coversQuotes, TASK_FIELD } from './plan-lint.mjs';
 import { PATHISH, looksLikePackageName } from './named-paths.mjs';
 
 // Paths a task line names. Tasks write concrete files in backticks ("scaffold
@@ -52,7 +52,14 @@ const STUB_MARKERS = [
 const DELETE_VERB_RE = /\b(?:delet(?:e|es|ed|ing)|remov(?:e|es|ed|ing)|drop(?:s|ped|ping)?|renam(?:e|es|ed|ing)|mov(?:e|es|ed|ing)|replac(?:e|es|ed|ing)|unlink(?:s|ed|ing)?|rm)\b/gi;
 // Prepositions between a delete verb and a path ("remove unused helper from `a.ts`")
 // mean editing *inside* that file, not deleting the file itself.
-const EDIT_PREP_RE = /\b(?:from|in|inside|within|of)\b/i;
+const EDIT_PREP_RE = /\b(?:from|in|inside|within|of|across|throughout)\b/i;
+// A delete verb only governs a path that follows it closely in the same clause.
+// Past a clause break, or past another backticked token, the verb's object was
+// something else ("remove dead code; tidy `api.ts`", "rename `userId` to
+// `accountId` across `api.ts`"), and reading the path as deleted would switch
+// its existence check off. Erring toward `change` keeps the floor intact.
+const CLAUSE_BREAK_RE = /[;:.`()]/;
+const MAX_DELETE_GAP_WORDS = 6;
 // Non-delete action verbs that start a fresh clause after a delete verb
 // ("delete `old.ts` and update `index.ts`").
 const KEEP_VERB_RE = /\b(?:creat(?:e|es|ed|ing)|add(?:s|ed|ing)?|updat(?:e|es|ed|ing)|edit(?:s|ed|ing)?|modif(?:y|ies|ied|ying)|chang(?:e|es|ed|ing)|writ(?:e|es|ing)|wrote|written|wir(?:e|es|ed|ing)|keep(?:s|ing)?|kept|implement(?:s|ed|ing)?|scaffold(?:s|ed|ing)?|refactor(?:s|ed|ing)?|fix(?:es|ed|ing)?|touch(?:es|ed|ing)?|build(?:s|ing)?|built|export(?:s|ed|ing)?|import(?:s|ed|ing)?|us(?:e|es|ed|ing))\b/i;
@@ -113,7 +120,9 @@ function inferProseFileActions(taskBody) {
       for (const dm of prefix.matchAll(DELETE_VERB_RE)) lastMatch = dm;
       if (lastMatch) {
         const tail = prefix.slice((lastMatch.index ?? 0) + lastMatch[0].length);
-        if (!EDIT_PREP_RE.test(tail) && !KEEP_VERB_RE.test(tail)) {
+        const gapWords = tail.trim() ? tail.trim().split(/\s+/).length : 0;
+        if (!EDIT_PREP_RE.test(tail) && !KEEP_VERB_RE.test(tail)
+          && !CLAUSE_BREAK_RE.test(tail) && gapWords <= MAX_DELETE_GAP_WORDS) {
           action = 'delete';
         }
       }
@@ -143,8 +152,14 @@ function parseTasksWithFileActions(tasksText) {
       tasks.push(current);
       continue;
     }
+    // A heading ends the task list's current task: a `files:` line under a
+    // later `## Notes` section belongs to no task.
+    if (/^#{1,6}\s/.test(line)) { current = null; continue; }
     if (!current) continue;
-    const filesMeta = line.match(/^\s*[-*]?\s*files:\s*(.+)$/i);
+    // Same tolerance as the other task fields (`arch:`, `deps:`): emphasis,
+    // bullets and backticks around the key carry no meaning, and planners
+    // routinely write `- **files:** …`.
+    const filesMeta = line.match(TASK_FIELD.files);
     if (filesMeta) {
       current.explicitFiles.push(...parseFilesLine(filesMeta[1]));
     }
@@ -217,27 +232,39 @@ export function filesNamedByUncheckedTasks(tasksText) {
  * imports a file that was never written. Conversely, if a checked task's
  * explicit `files: delete <path>` still exists on disk, the deletion was not
  * finished.
- * `present` is a Set of the paths the caller found on disk.
+ * `present` is a Set of the paths the caller found on disk for create/change
+ * claims, which may include fuzzy matches (a file that landed under a
+ * slightly different path). Deletions are checked against `stillPresent`
+ * instead: it must hold exact or suffix matches only, because a basename
+ * match on `src/old/index.ts` would find `src/new/index.ts` and call a
+ * finished deletion unfinished. Defaults to `present` for callers that only
+ * ever put exact paths in it.
  */
-export function missingWorkViolations(rel, tasksText, present) {
+export function missingWorkViolations(rel, tasksText, present, stillPresent = present) {
   const out = [];
   const items = taskFileActions(tasksText, /[xX]/);
   for (let i = 0; i < items.length; i++) {
     const { id, path, action, explicit } = items[i];
+    const earlier = items.slice(0, i);
+    const later = items.slice(i + 1);
     if (action === 'delete') {
       if (!explicit) continue;
-      // If a later checked task recreates or changes the same path, it is
-      // expected to exist again.
-      const recreatedLater = items.slice(i + 1).some((later) => later.action !== 'delete' && later.path === path);
-      if (recreatedLater) continue;
-      if (resolves(path, present)) {
+      // A later checked task that names the same path again — explicitly or
+      // in prose — may have recreated it, so its presence is not proof the
+      // deletion was skipped.
+      if (later.some((l) => l.action !== 'delete' && l.path === path)) continue;
+      if (resolves(path, stillPresent)) {
         out.push(`${rel}: ${id} is checked and deletes ${path}, but ${path} still exists — finish the deletion or leave the task unchecked`);
       }
       continue;
     }
     // If a later checked task deletes the same path, its absence is expected.
-    const deletedLater = items.slice(i + 1).some((later) => later.action === 'delete' && later.path === path);
-    if (deletedLater) continue;
+    if (later.some((l) => l.action === 'delete' && l.path === path)) continue;
+    // A prose mention of a path an earlier checked task deleted is a reference
+    // to the old file ("remove imports of `legacy.ts` from `index.ts`"), not a
+    // claim that it exists. Only an explicit `files: create|change` line
+    // brings a deleted path back into the existence check.
+    if (!explicit && earlier.some((e) => e.action === 'delete' && e.path === path)) continue;
     if (!resolves(path, present)) {
       out.push(`${rel}: ${id} is checked but ${path} does not exist — a checked task is the record of work that was done and verified`);
     }

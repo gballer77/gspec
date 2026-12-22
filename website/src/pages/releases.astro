@@ -5,6 +5,27 @@ import Footer from '../components/Footer.astro';
 
 const releases = [
   {
+    version: '3.6.2',
+    date: 'December 22, 2026',
+    title: 'Deleting files no longer fails the build, and project skills stay editable',
+    summary: 'Two fixes for <code>gspec build</code> on real projects: a task that deletes, renames or moves a file no longer fails the implementation floor as "missing work", and the skill write guard now protects only gspec\'s own installed skills.',
+    changes: [
+      {
+        type: 'fixed',
+        description: '<strong>Project-owned skills are editable again.</strong> <code>gspec-skill-write-guard</code> blocked every write under <code>.claude/skills/</code>, including skills and helper scripts the project owns. It now blocks only gspec\'s installed skills (<code>.claude/skills/gspec-*/</code>) and the committed memory store (#30).',
+      },
+      {
+        type: 'fixed',
+        description: '<strong>Delete, rename and move tasks pass the implementation floor.</strong> The floor read every path a checked task named as a file that must exist, so a finished deletion failed on every round. It now reads a delete, remove, rename, move or replace in the task text as the old path going away, while still requiring the new path of a rename and any file the task edits. A later task that mentions the deleted file (for example, removing its imports) is not asked to bring it back (#35).',
+      },
+      {
+        type: 'added',
+        description: '<strong>An optional <code>files:</code> line on tasks.</strong> <code>files: create &lt;path&gt;, change &lt;path&gt;, delete &lt;path&gt;</code> states each file\'s action exactly. A checked task\'s <code>delete</code> path must be gone (matched by its full or trailing path, never by a file with the same name elsewhere), and before the build the plan floor checks that every <code>change</code> or <code>delete</code> path exists or is created by an earlier task. <code>plan-decomposer</code> writes it on tasks that delete, rename or move files.',
+      },
+    ],
+    migration: 'Re-emit with <code>npx gspec -t &lt;target&gt;</code> to pick up the updated hook and <code>plan-decomposer</code>. Existing plans keep working: without a <code>files:</code> line the floor reads the task text as before.',
+  },
+  {
     version: '3.6.1',
     date: 'November 1, 2026',
     title: 'Profiles keep competitive claims in one place',

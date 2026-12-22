@@ -464,6 +464,7 @@ export const TASK_FIELD = {
   arch: taskField('arch'),
   covers: taskField('covers'),
   deps: taskField('deps'),
+  files: taskField('files'),
 };
 
 // One `arch:` reference → the anchor slug it names, or null when it names none.
