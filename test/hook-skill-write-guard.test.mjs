@@ -1,7 +1,10 @@
-// gspec-skill-write-guard: an agent must not write a skill, and — since every
-// committed memory is composed into one on the next install — must not write
-// the committed memory store either. Writing there would commit a memory
-// without review, which is the same defect by a slower route.
+// gspec-skill-write-guard: an agent must not write a gspec-installed skill, and
+// — since every committed memory is composed into one on the next install — must
+// not write the committed memory store either. Writing there would commit a
+// memory without review, which is the same defect by a slower route.
+//
+// Project-owned (non-gspec) skills under .claude/skills/ are NOT gspec artifacts
+// and must remain editable.
 //
 // Fails OPEN by contract: a buggy guard must never break an unrelated write.
 
@@ -33,10 +36,32 @@ const MEMORY = '## Always require a root README\nOtherwise a reader guesses whic
 
 const GUARD = 'gspec-skill-write-guard.mjs';
 
-test('an installed skill is blocked', async () => {
-  const r = await runHook(GUARD, write('/p/.claude/skills/gspec-practices/SKILL.md', 'anything'));
-  assert.equal(r.code, 2);
-  assert.match(r.stderr, /gspec-generated skill/);
+test('an installed gspec skill is blocked', async () => {
+  for (const p of [
+    '/p/.claude/skills/gspec-practices/SKILL.md',
+    '.claude/skills/gspec-architect/SKILL.md',
+    '/p/.claude/skills/gspec-qa/references/checklist.md',
+    'C:\\proj\\.claude\\skills\\gspec-engineer\\SKILL.md',
+  ]) {
+    const r = await runHook(GUARD, write(p, 'anything'));
+    assert.equal(r.code, 2, `${p} must be blocked`);
+    assert.match(r.stderr, /gspec-generated skill/);
+  }
+});
+
+// Project-owned skills share .claude/skills/ with gspec's installed skills, but
+// gspec never installs or overwrites them. Blocking them stalls project tasks.
+test('a project-owned (non-gspec) skill under .claude/skills/ is allowed', async () => {
+  for (const p of [
+    '/p/.claude/skills/run-local/SKILL.md',
+    '/p/.claude/skills/run-local/scripts/start.mjs',
+    '.claude/skills/domain-audit/SKILL.md',
+    '/p/.claude/skills/my-gspec-helper/SKILL.md',
+    'C:\\proj\\.claude\\skills\\deploy\\scripts\\push.mjs',
+  ]) {
+    const r = await runHook(GUARD, write(p, 'anything'));
+    assert.equal(r.code, 0, `${p} must be allowed, got: ${r.stderr}`);
+  }
 });
 
 // The gap this closes: .gspec/memory/<skill>.md is composed into the skill on

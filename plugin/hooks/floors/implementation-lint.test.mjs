@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  filesNamedByCheckedTasks, missingWorkViolations, stubViolations, checkboxConsistency,
+  filesNamedByCheckedTasks, deletedFilesNamedByCheckedTasks, missingWorkViolations,
+  planFileActionViolations, stubViolations, checkboxConsistency,
 } from './implementation-lint.mjs';
 
 const TASKS = `---
@@ -143,4 +144,102 @@ test('a path named relative to its module resolves against the real one', () => 
   assert.equal(near.length, 1, 'a mid-segment match is not a resolution');
 
   assert.match(missingWorkViolations('a/t.md', tasks, new Set())[0], /does not exist/);
+});
+
+test('a checked task that deletes or removes a file is not flagged as missing work', () => {
+  const tasks = `## Plan
+- [x] **T1** **P0** Delete \`src/old-export.ts\`
+- [x] **T2** **P0** Remove \`src/legacy-a.ts\` and \`src/legacy-b.ts\`
+`;
+  assert.deepEqual(filesNamedByCheckedTasks(tasks), []);
+  assert.deepEqual(missingWorkViolations('gspec/features/x/tasks.md', tasks, new Set()), []);
+});
+
+test('rename/move tasks skip the old path and still require the new path', () => {
+  const tasks = `## Plan
+- [x] **T1** Rename \`src/old.ts\` to \`src/new.ts\`
+- [x] **T2** Move \`src/a.ts\` -> \`src/b.ts\`
+`;
+  assert.deepEqual(filesNamedByCheckedTasks(tasks), [
+    { id: 'T1', path: 'src/new.ts' },
+    { id: 'T2', path: 'src/b.ts' },
+  ]);
+  assert.deepEqual(
+    missingWorkViolations('tasks.md', tasks, new Set(['src/new.ts', 'src/b.ts'])),
+    [],
+  );
+  const missing = missingWorkViolations('tasks.md', tasks, new Set(['src/new.ts']));
+  assert.equal(missing.length, 1);
+  assert.match(missing[0], /T2 is checked but src\/b\.ts does not exist/);
+});
+
+test('delete followed by an edit clause still requires the edited file, and editing inside a file is not a deletion', () => {
+  const tasks = `## Plan
+- [x] **T1** Delete \`src/old.ts\` and update \`src/index.ts\`
+- [x] **T2** Remove unused helper from \`src/utils.ts\`
+- [x] **T3** Delete dead code in \`src/routes.ts\`
+`;
+  assert.deepEqual(filesNamedByCheckedTasks(tasks), [
+    { id: 'T1', path: 'src/index.ts' },
+    { id: 'T2', path: 'src/utils.ts' },
+    { id: 'T3', path: 'src/routes.ts' },
+  ]);
+  const v = missingWorkViolations('tasks.md', tasks, new Set(['src/index.ts']));
+  assert.equal(v.length, 2);
+  assert.match(v[0], /src\/utils\.ts does not exist/);
+  assert.match(v[1], /src\/routes\.ts does not exist/);
+});
+
+test('explicit files: actions require created/changed files to exist and deleted files to be gone', () => {
+  const tasks = `## Plan
+- [x] **T1** **P0** Replace legacy export
+  - files: create src/a.ts, change src/b.ts, delete src/c.ts
+`;
+  assert.deepEqual(filesNamedByCheckedTasks(tasks), [
+    { id: 'T1', path: 'src/a.ts' },
+    { id: 'T1', path: 'src/b.ts' },
+  ]);
+  assert.deepEqual(deletedFilesNamedByCheckedTasks(tasks), [
+    { id: 'T1', path: 'src/c.ts' },
+  ]);
+  assert.deepEqual(
+    missingWorkViolations('tasks.md', tasks, new Set(['src/a.ts', 'src/b.ts'])),
+    [],
+  );
+  // Still-present deleted file is flagged.
+  const stillThere = missingWorkViolations('tasks.md', tasks, new Set(['src/a.ts', 'src/b.ts', 'src/c.ts']));
+  assert.equal(stillThere.length, 1);
+  assert.match(stillThere[0], /T1 is checked and deletes src\/c\.ts, but src\/c\.ts still exists/);
+  // Missing created/changed file is still flagged.
+  const missingCreated = missingWorkViolations('tasks.md', tasks, new Set(['src/b.ts']));
+  assert.equal(missingCreated.length, 1);
+  assert.match(missingCreated[0], /T1 is checked but src\/a\.ts does not exist/);
+});
+
+test('a file created by an earlier checked task and deleted by a later checked task is not flagged missing', () => {
+  const tasks = `## Plan
+- [x] **T1** Create \`src/temp.ts\`
+- [x] **T2** Delete \`src/temp.ts\`
+`;
+  assert.deepEqual(missingWorkViolations('tasks.md', tasks, new Set()), []);
+});
+
+test('planFileActionViolations catches change/delete of files that do not exist and are not created earlier', () => {
+  const tasks = `## Plan
+- [ ] **T1** Scaffold module
+  files: create src/new.ts
+- [ ] **T2** Wire and clean up
+  - files: change src/new.ts, change src/existing.ts, delete src/missing.ts
+`;
+  const v = planFileActionViolations('tasks.md', tasks, new Set(['src/existing.ts']));
+  assert.equal(v.length, 1);
+  assert.match(v[0], /T2 plans to delete src\/missing\.ts, which does not exist and is not created by an earlier task/);
+
+  assert.deepEqual(
+    planFileActionViolations('tasks.md', tasks, new Set(['src/existing.ts', 'src/missing.ts'])),
+    [],
+  );
+
+  // Plans without explicit files: lines produce no findings (backward compatible).
+  assert.deepEqual(planFileActionViolations('tasks.md', TASKS, new Set()), []);
 });
