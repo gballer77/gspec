@@ -5,6 +5,31 @@ import Footer from '../components/Footer.astro';
 
 const releases = [
   {
+    version: '3.6.4',
+    date: 'December 23, 2026',
+    title: 'Measured spec sizes, overlap and restart rules, tests that can fail, and untouched files',
+    summary: 'Four fixes from open issues: validators get a measured word count instead of a guess, feature architecture says what happens when actions overlap or a process restarts, plans name the case each risky test must catch, and <code>gspec build</code> asks the validator about checked tasks whose existing file never changed.',
+    changes: [
+      {
+        type: 'fixed',
+        description: '<strong>Spec sizes are measured, not estimated.</strong> Writers and validators have no shell, so a size finding rested on a hand count that ran low (a reported ~2,050 words measured 2,447). <code>gspec build</code> now gives each validator the word count it measured with the budget\'s own counting rule, the interactive commands measure each deliverable before the QA gate, and an agent with no measured count says the size was not measured instead of guessing (#29).',
+      },
+      {
+        type: 'changed',
+        description: '<strong>Feature architecture covers overlapping actions and restarts.</strong> A <code>### Rule:</code> or <code>### Machine:</code> on a record more than one actor can change carries an <strong>Overlap:</strong> line (who wins, what the other one sees), and one that takes more than one write carries a <strong>Restart:</strong> line (what a restarted process finds and does). A single-actor feature marks both Not Applicable once in <code>## Logic</code>. <code>feature-architecture-validator</code> checks for them, and <code>gspec-qa</code> lists them under missing edge cases (#32).',
+      },
+      {
+        type: 'changed',
+        description: '<strong>Planned tests have to be able to fail.</strong> The plan quality bar asks a task that implements a risky rule, permission, measured limit or list of fields to name the case that fails if it is removed, and <code>plan-validator</code> checks it. <code>implementation-validator</code> names the code change that would make the riskiest tests fail and flags a test that cannot. A measured limit in <code>arch.md</code> states where its number comes from (#33).',
+      },
+      {
+        type: 'added',
+        description: '<strong>Checked tasks whose existing file never changed are flagged.</strong> The implement stage records the commit it starts from. A task checked since then that names an already-existing file absent from <code>git diff</code> and the untracked files is passed to <code>implementation-validator</code> to check. It is advisory, never a lint failure, because some tasks name a file only for reference. <code>/gspec-implement</code> gives the validator the same base (#36).',
+      },
+    ],
+    migration: 'Re-emit with <code>npx gspec -t &lt;target&gt;</code> to pick up the revised agents, commands and skills. Existing specs and plans are unaffected until they are next revised.',
+  },
+  {
     version: '3.6.3',
     date: 'December 22, 2026',
     title: 'Feature architects build on shipped features instead of duplicating them',
