@@ -52,7 +52,7 @@ test('a repeated, degradable finding with verify.sh green goes to the validator 
   assert.ok(degrade > 0 && degrade < fail, 'the advisory branch is tried before the failure');
   assert.match(gate, /ctx\.recordAdvisory\(stage, 'the implementation'/);
   assert.match(gate, /advisoryLint = findings;\s*break;/);
-  assert.match(gate, /note: advisoryLint\.length/, 'the validator is told');
+  assert.match(gate, /note: joinNotes\(\s*advisoryLint\.length/, 'the validator is told');
   assert.match(src, /function validatorPrompt\(stage, target = '', priorVerdict = '', scope = DEFAULT_SCOPE, note = ''\)/);
   assert.match(src, /const note = joinNotes\(runOpts\.note, /, 'the advisory note reaches the validator, beside the measured size');
   assert.match(src, /validatorPrompt\(stage, target, addressed, ctx\.scope, note\)/);

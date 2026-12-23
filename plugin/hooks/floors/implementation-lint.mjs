@@ -227,6 +227,42 @@ export function filesNamedByUncheckedTasks(tasksText) {
 }
 
 /**
+ * A checked task that names a file which already existed proves nothing by the
+ * file existing: `- [x] Raise the limit in src/limits.ts` passes the
+ * missing-work check whether or not the limit was raised (#36). What the build
+ * can show is whether the file was touched at all since it started.
+ *
+ * ADVISORY, not a violation: a task may name a file only for reference, and a
+ * touched file is not proof the change was right. The caller hands these to
+ * the implementation validator to judge.
+ *
+ * - `baseTasksText`: this plan as of the commit the implement stage started
+ *   from (''/null when it did not exist). A task already checked there was
+ *   finished before this build, so a resumed run does not flag old work.
+ * - `baseFiles`: every path tracked at that commit.
+ * - `touched`: a Set of paths changed since that commit — `git diff
+ *   --name-only <base>` (working tree, so uncommitted work counts) plus
+ *   untracked files.
+ *
+ * A named path is resolved against `baseFiles` by exact or trailing-path
+ * match. No match means a new file (the missing-work check's job); more than
+ * one means the name is ambiguous, and guessing would only add noise.
+ */
+export function untouchedFileNotes(rel, baseTasksText, tasksText, baseFiles, touched) {
+  const before = new Set(filesNamedByCheckedTasks(baseTasksText || '').map((t) => t.id));
+  const out = [];
+  const seen = new Set();
+  for (const { id, path } of filesNamedByCheckedTasks(tasksText)) {
+    if (before.has(id) || seen.has(`${id} ${path}`)) continue;
+    seen.add(`${id} ${path}`);
+    const atBase = baseFiles.filter((f) => f === path || f.endsWith(`/${path}`));
+    if (atBase.length !== 1 || touched.has(atBase[0])) continue;
+    out.push(`${rel}: ${id} is checked, but ${atBase[0]}, which it names and which already existed, has not changed since this build started — confirm the change was made (a file named only for reference is fine)`);
+  }
+  return out;
+}
+
+/**
  * A checked task claims work is done and verified. If a file it created or
  * changed does not exist, the box is a lie the tests cannot catch — nothing
  * imports a file that was never written. Conversely, if a checked task's
