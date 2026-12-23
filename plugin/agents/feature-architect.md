@@ -36,6 +36,8 @@ Tests run one action at a time, so these gaps pass every test and surface later 
 - **Overlap:** — when the rule changes a record that more than one actor (a person, a request, a job) can change at the same time: who wins when two actions overlap, and what the other one sees. "Access is removed while a send is in flight: the send is refused at delivery and the sender sees *recipient no longer has access*."
 - **Restart:** — when the rule takes more than one write or step to finish: what a process restarted partway finds, and whether it redoes, undoes or carries on. Where the order of writes matters, say which comes first ("save the outcome, then clear the pending marker").
 
+A limit the code measures at runtime (memory, duration, size, a count) also says where the number comes from: what is read and what it includes ("resident memory of the worker process alone, not its parent"). Otherwise the test can measure something else and pass.
+
 One line each, not a section. When the whole feature has one actor and single-write rules, write one line under `## Logic` instead — **Overlap and restart: Not Applicable — <reason>** — and add nothing to the blocks.
 
 ## Enrich — this is the point of the file
