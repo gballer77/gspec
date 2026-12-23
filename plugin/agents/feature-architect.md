@@ -30,6 +30,16 @@ This is the one place the enrichment mandate has a limit. Inline the *stack* dec
 
 **Never make this file's completeness depend on `design.html` existing.** You are written and QA'd *before* the designer runs, and your validator reads only this file and its `prd.md` — so "the look of each screen is in the sibling `design.html`" is a self-containment failure, not a clean handoff. The standing authority for appearance is the style guide's tokens, which always exist and are sufficient to render the screens and states you name. `design.html`, *where it exists*, mocks those same screens and is then the authority on state-to-treatment mapping; its absence blocks nothing. Do not resolve this by inlining visuals — name the states and stop.
 
+### `## Logic` says what happens when actions overlap or a process restarts
+Tests run one action at a time, so these gaps pass every test and surface later as a document sent after access was removed, or an outcome lost in a crash. They are cheap to close here. In each `### Rule:` or `### Machine:` block, add one line for each that applies:
+
+- **Overlap:** — when the rule changes a record that more than one actor (a person, a request, a job) can change at the same time: who wins when two actions overlap, and what the other one sees. "Access is removed while a send is in flight: the send is refused at delivery and the sender sees *recipient no longer has access*."
+- **Restart:** — when the rule takes more than one write or step to finish: what a process restarted partway finds, and whether it redoes, undoes or carries on. Where the order of writes matters, say which comes first ("save the outcome, then clear the pending marker").
+
+A limit the code measures at runtime (memory, duration, size, a count) also says where the number comes from: what is read and what it includes ("resident memory of the worker process alone, not its parent"). Otherwise the test can measure something else and pass.
+
+One line each, not a section. When the whole feature has one actor and single-write rules, write one line under `## Logic` instead — **Overlap and restart: Not Applicable — <reason>** — and add nothing to the blocks.
+
 ## Enrich — this is the point of the file
 An implementer reading **only this feature folder** must be able to build the feature. It should not need `architecture.md`, `stack.md`, or the PRD for context — and it does not need `style.md` either, because the style guide's tokens govern appearance directly (see above). So **inline the concrete decisions**: name the ORM, the framework, the validation library, the file paths, the naming conventions. "See `stack.md` for the ORM" is a defect here, not good hygiene — the whole reason this file exists is to spend words once so every later run reads less.
 

@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdir, writeFile, chmod } from 'node:fs/promises';
+import { mkdir, writeFile, chmod, readFile } from 'node:fs/promises';
 import { runCli, makeProject, cleanup, seedInstall, FAKE_ENGINE_SH, STAGE_AGENTS } from './helpers.mjs';
 
 const AGENTS = STAGE_AGENTS;
@@ -99,4 +99,24 @@ test('a spec inside its budget is reported quietly, with no over-budget warning'
   const r = await runCli(['build', '--no-qa', 'an idea'], dir, env);
   assert.equal(r.code, 2, r.output); // exit 2 = paused at the spec-review gate, not complete
   assert.doesNotMatch(r.output, /budget.*\(advisory/);
+});
+
+// #29: validators have no shell, so a size finding used to rest on a hand count
+// that ran low. The driver hands the validator the number it measured.
+test('the validator is given the measured word count of the spec it checks', async (t) => {
+  const dir = await makeProject();
+  t.after(() => cleanup(dir));
+  const env = await seedProject(dir);
+  // The validator's prompt also names the stage, so its branch must come first.
+  const recording = FAKE_PI.replace(
+    'case "$*" in\n',
+    `case "$*" in\n  *Validate*) printf '%s' "$*" >> validator-prompts.txt; printf '\\n====\\n' >> validator-prompts.txt; printf 'VERDICT: PASS\\nLooks complete.\\n' ;;\n`,
+  );
+  await writeFile(join(dir, 'fake-bin', 'pi'), recording);
+
+  const r = await runCli(['build', 'an idea'], dir, env);
+  assert.equal(r.code, 2, r.output);
+  const prompt = await readFile(join(dir, 'validator-prompts.txt'), 'utf-8');
+  assert.match(prompt, /Measured size: gspec\/profile\.md is 5000 words against its 2000-word budget/);
+  assert.match(prompt, /do not estimate your own/);
 });

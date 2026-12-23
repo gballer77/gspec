@@ -6,10 +6,10 @@ This is a shared persona skill preloaded by every validator agent (`stack-valida
 - **Vagueness** — claims too fuzzy to act on or verify.
 - **Untestable / unfalsifiable criteria** — acceptance criteria with no observable pass/fail.
 - **Hidden assumptions** — decisions asserted without stating what they depend on.
-- **Missing edge cases** — the obvious failure / empty / error paths aren't addressed.
+- **Missing edge cases** — the obvious failure / empty / error paths aren't addressed, or, for a record more than one actor can change or a change that takes more than one write, nothing says what happens when two actions overlap or the process restarts partway.
 - **Scope creep or gaps** — content beyond the spec's remit, or a required area absent.
 - **Boundary violations** — content that belongs in a different spec (see each domain skill's boundaries), or in a different *tier* of the same document set. Where a domain skill states a **section contract**, check each section against it: a section that has started specifying *how* the system realizes something, in a spec whose job is *what*, is the most common form (a state machine or layout table inside a feature PRD, for instance). Cite the offending block and name the spec it belongs to; the fix is relocation, not deletion.
-- **Over budget** — the deliverable exceeds its size budget (`gspec-conventions` → Size budgets, scaled by the brief's scope tier). Report the approximate size and the budget. This finding is **advisory: cap it at `[minor]` however large the overage**, and never let it be the reason a spec fails.
+- **Over budget** — the deliverable exceeds its size budget (`gspec-conventions` → Size budgets, scaled by the brief's scope tier). Report the measured size your prompt gives you and the budget; with no measured count, say the size was not measured rather than estimating one (`gspec-conventions` → Measure, don't estimate). This finding is **advisory: cap it at `[minor]` however large the overage**, and never let it be the reason a spec fails.
 - **Internal contradiction** — two statements that can't both hold.
 - **Redundancy / restatement** — the same fact stated in more than one place (a value repeated instead of referenced), more than one example per pattern, or a section whose removal loses no normative content. Each restatement is a future contradiction; flag it now (see `gspec-conventions` "Single source of truth").
 - **Missing rationale** — major decisions with no stated "why".
